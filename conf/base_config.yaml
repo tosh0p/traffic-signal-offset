@@ -1,0 +1,17 @@
+global:
+  common_cycle_length_s: 60      # サイクル長 [秒]
+  simulation_time_s: 600         # シミュレーション時間 [秒]
+  time_step_s: 0.5               # タイムステップ [秒]
+  flow_rate_vph: 300             # 上り交通量 [台/時]
+  flow_rate_downbound_vph: 300   # 下り交通量 [台/時]
+  v_free_kmh: 40                 # 自由流速度 [km/h]
+  jam_distance_m: 6.0            # 車頭間距離（渋滞時）δ [m]
+  reaction_time_s: 2.0           # 反応時間 τ [秒]
+
+optimizer:
+  step_coarse_s: 5               # 粗探索の刻み幅 [秒]
+  step_fine_s: 1                 # 精密探索の刻み幅 [秒]
+  n_starts: 10                   # マルチスタートの初期値数
+  random_seed: 42                # 乱数シード（null で毎回ランダム）
+  weight_up: null                # 上り重み（null で交通量比を自動使用）
+  weight_down: null              # 下り重み（null で交通量比を自動使用）

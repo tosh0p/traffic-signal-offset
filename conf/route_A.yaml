@@ -1,0 +1,13 @@
+intersections:
+  - id: 1
+    distance_m: 200
+    green_time_s: 36
+    offset_s: 0.0
+  - id: 2
+    distance_m: 400
+    green_time_s: 36
+    offset_s: 30.0
+  - id: 3
+    distance_m: 600
+    green_time_s: 36
+    offset_s: 30.0
