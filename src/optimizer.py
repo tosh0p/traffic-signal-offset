@@ -204,6 +204,8 @@ class HillClimbOptimizer(BaseOptimizer):
         self.step_fine_s: float = float(optimizer_cfg["step_fine_s"])
         self.n_starts: int = int(optimizer_cfg["n_starts"])
         self.random_seed: Optional[int] = optimizer_cfg.get("random_seed")
+        # optimize() で生成した最適化結果サマリ（ファイル出力用に保持）
+        self.result_summary_text: str = ""
 
         # エラー処理（§6.9）
         if self.n_starts <= 0:
@@ -405,15 +407,19 @@ class HillClimbOptimizer(BaseOptimizer):
 
         log_df = pd.DataFrame(log_records)
 
+        result_lines = [
+            "=" * 60,
+            "【最適化結果】",
+            f"  最良オフセット  : {_to_int_offsets(gbest['offsets'])}",
+            f"  最良目的関数値  : {gbest['obj']:.2f} 秒/台",
+            f"  最良スタート番号: {gbest['start_id']}",
+            f"  実評価回数      : {problem._n_evaluations} 回",
+            f"  キャッシュヒット: {problem._n_cache_hits} 回",
+            "=" * 60,
+        ]
+        self.result_summary_text = "\n".join(result_lines)
         print()
-        print("=" * 60)
-        print("【最適化結果】")
-        print(f"  最良オフセット  : {_to_int_offsets(gbest['offsets'])}")
-        print(f"  最良目的関数値  : {gbest['obj']:.2f} 秒/台")
-        print(f"  最良スタート番号: {gbest['start_id']}")
-        print(f"  実評価回数      : {problem._n_evaluations} 回")
-        print(f"  キャッシュヒット: {problem._n_cache_hits} 回")
-        print("=" * 60)
+        print(self.result_summary_text)
 
         return OptimizationResult(
             best_offsets=gbest["offsets"],

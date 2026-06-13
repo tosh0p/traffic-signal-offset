@@ -24,14 +24,22 @@ project/
 │
 ├── pyproject.toml
 │
-└── results/              # 全出力を集約（自動生成）
-    └── route_A/
-        ├── evaluate_20260610_143022.png
-        ├── evaluate_20260610_143022.parquet
-        ├── hillclimb_20260610_143022.yaml
-        ├── hillclimb_20260610_143022.csv
-        ├── hillclimb_20260610_143022.png
-        └── hillclimb_20260610_143022.parquet
+└── results/                          # 全出力を集約（自動生成）
+    └── route_A/                       # 路線（route_stem）ごとにグループ
+        ├── run_20260610_143022/       # 試行ごとの run ディレクトリ（evaluate 例）
+        │   ├── base_config.yaml       # 設定スナップショット
+        │   ├── route_A.yaml           # 設定スナップショット
+        │   ├── time_space_diagram.png
+        │   ├── delays.parquet
+        │   └── analysis_summary.log
+        └── run_20260610_150233/       # 試行ごとの run ディレクトリ（optimize 例）
+            ├── base_config.yaml       # 設定スナップショット
+            ├── route_A.yaml           # 設定スナップショット
+            ├── optimized_route.yaml
+            ├── optimization_log.csv
+            ├── time_space_diagram.png
+            ├── delays.parquet
+            └── analysis_summary.log
 ```
 
 ---
@@ -48,20 +56,27 @@ uv run python src/main.py --config conf/base_config.yaml --route conf/route_A.ya
 uv run python src/main.py --config conf/base_config.yaml --route conf/route_A.yaml --mode optimize
 ```
 
-### 出力ファイル命名規則
+### 出力ディレクトリ・ファイル命名規則
+
+試行ごとに run ディレクトリを作成し、その中に設定スナップショットと出力一式をまとめる。
+run ディレクトリ名が timestamp を持つため、各出力ファイル名は内容ベースの固定名とする。
 
 ```
-results/{route_stem}/{mode_or_algorithm}_{YYYYMMDD_hhmmss}.{ext}
+results/{route_stem}/run_{YYYYMMDD_hhmmss}/{固定名}
 ```
 
-| モード | 出力ファイル |
-|---|---|
-| evaluate | `evaluate_{timestamp}.png`（時間空間図） |
-| evaluate | `evaluate_{timestamp}.parquet`（遅れ DataFrame） |
-| optimize | `{algorithm}_{timestamp}.yaml`（最適化済み route） |
-| optimize | `{algorithm}_{timestamp}.csv`（試行過程ログ） |
-| optimize | `{algorithm}_{timestamp}.png`（最終評価の時間空間図） |
-| optimize | `{algorithm}_{timestamp}.parquet`（最終評価の遅れ DataFrame） |
+| 区分 | ファイル | 説明 |
+|---|---|---|
+| 共通 | `base_config.yaml` | 実行時の base_config スナップショット（元名のままコピー） |
+| 共通 | `{route}.yaml` | 実行時の route スナップショット（元名のままコピー） |
+| evaluate | `time_space_diagram.png` | 時間空間図 |
+| evaluate | `delays.parquet` | 遅れ DataFrame |
+| evaluate | `analysis_summary.log` | 系統遅れ解析結果サマリ |
+| optimize | `optimized_route.yaml` | 最適化済み route |
+| optimize | `optimization_log.csv` | 試行過程ログ |
+| optimize | `time_space_diagram.png` | 最終評価の時間空間図 |
+| optimize | `delays.parquet` | 最終評価の遅れ DataFrame |
+| optimize | `analysis_summary.log` | 最適化結果 + 最終評価の系統遅れ解析結果サマリ |
 
 ---
 
@@ -1062,32 +1077,36 @@ def _get_neighbors(self, offsets: list[float], step: float) -> list[list[float]]
 
 ```
 1. base_config.yaml + route.yaml を読み込み GlobalConfig と intersections を生成
-2. Simulator(cfg, intersections) を生成
-3. sim.run(silent=False) を実行
-4. sim.compute_delays() で DataFrame を取得・コンソール出力
-5. 以下を results/{route_stem}/ に保存:
-   - evaluate_{timestamp}.png     （時間空間図）
-   - evaluate_{timestamp}.parquet （遅れ DataFrame）
+2. results/{route_stem}/run_{timestamp}/ を作成し、base_config・route のスナップショットをコピー
+3. Simulator(cfg, intersections) を生成
+4. sim.run(silent=False) を実行
+5. sim.compute_delays() で DataFrame を取得・コンソール出力
+6. 以下を run ディレクトリに保存:
+   - time_space_diagram.png  （時間空間図）
+   - delays.parquet          （遅れ DataFrame）
+   - analysis_summary.log    （系統遅れ解析結果サマリ）
 ```
 
 ### 7.4 optimize モードの処理フロー
 
 ```
 1. base_config.yaml + route.yaml を読み込み GlobalConfig と intersections を生成
-2. OptimizationProblem(cfg, intersections, weight_up, weight_down) を生成
-3. HillClimbOptimizer(cfg, optimizer_cfg) を生成
-4. result = optimizer.optimize(problem) を実行
+2. results/{route_stem}/run_{timestamp}/ を作成し、base_config・route のスナップショットをコピー
+3. OptimizationProblem(cfg, intersections, weight_up, weight_down) を生成
+4. HillClimbOptimizer(cfg, optimizer_cfg) を生成
+5. result = optimizer.optimize(problem) を実行
    （最適化ループ中は problem.evaluate() 内で silent=True が適用される）
-5. 最良オフセットで最終評価:
+6. 最良オフセットで最終評価:
    a. intersections の offset_s を result.best_offsets で上書きした新しいリストを作成
    b. Simulator(cfg, best_intersections) を生成
    c. sim.run(silent=False) を実行（フル simulation_time_s、出力抑制なし）
    d. sim.compute_delays() で DataFrame を取得・コンソール出力
-6. 以下を results/{route_stem}/ に保存:
-   - {algorithm}_{timestamp}.yaml    （最適化済み route）
-   - {algorithm}_{timestamp}.csv     （試行過程ログ）
-   - {algorithm}_{timestamp}.png     （最終評価の時間空間図）
-   - {algorithm}_{timestamp}.parquet （最終評価の遅れ DataFrame）
+7. 以下を run ディレクトリに保存:
+   - optimized_route.yaml    （最適化済み route）
+   - optimization_log.csv    （試行過程ログ）
+   - time_space_diagram.png  （最終評価の時間空間図）
+   - delays.parquet          （最終評価の遅れ DataFrame）
+   - analysis_summary.log    （最適化結果 + 最終評価の系統遅れ解析結果サマリ）
 ```
 
 ### 7.5 時間空間図の仕様

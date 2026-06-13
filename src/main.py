@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import shutil
 import sys
 import warnings
 from datetime import datetime
@@ -20,6 +21,13 @@ from simulator import GlobalConfig, Intersection, Simulator
 
 # 出力ファイル名のタイムスタンプ書式（YYYYMMDD_hhmmss）
 TIMESTAMP_FORMAT = "%Y%m%d_%H%M%S"
+
+# run ディレクトリ内の出力ファイル名（内容が分かる固定名）
+TIME_SPACE_DIAGRAM_FILENAME = "time_space_diagram.png"
+DELAYS_FILENAME = "delays.parquet"
+ANALYSIS_SUMMARY_FILENAME = "analysis_summary.log"
+OPTIMIZED_ROUTE_FILENAME = "optimized_route.yaml"
+OPTIMIZATION_LOG_FILENAME = "optimization_log.csv"
 
 
 def parse_args() -> argparse.Namespace:
@@ -149,24 +157,48 @@ def generate_timestamp() -> str:
     return datetime.now().strftime(TIMESTAMP_FORMAT)
 
 
-def ensure_output_dir(route_path: str) -> Path:
+def create_run_dir(route_path: str, timestamp: str) -> Path:
     """
-    results/{route_stem}/ ディレクトリを作成しパスを返す。
+    results/{route_stem}/run_{timestamp}/ ディレクトリを作成しパスを返す。
+
+    試行ごとに独立した run ディレクトリを作成し、設定スナップショットと
+    出力一式をまとめる。
 
     Parameters
     ----------
     route_path : str
         route.yaml のパス。route_stem の決定に使用する。
+    timestamp : str
+        run ディレクトリ名に用いるタイムスタンプ（YYYYMMDD_hhmmss）。
 
     Returns
     -------
     Path
-        作成した出力ディレクトリのパス。
+        作成した run ディレクトリのパス。
     """
     route_stem = Path(route_path).stem
-    output_dir = Path("results") / route_stem
-    output_dir.mkdir(parents=True, exist_ok=True)
-    return output_dir
+    run_dir = Path("results") / route_stem / f"run_{timestamp}"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    return run_dir
+
+
+def snapshot_configs(config_path: str, route_path: str, run_dir: Path) -> None:
+    """
+    実行時の設定ファイル（base_config・route）を run ディレクトリにコピーする。
+
+    再現性のため、元のファイル名のまま run ディレクトリへスナップショットを残す。
+
+    Parameters
+    ----------
+    config_path : str
+        base_config.yaml のパス。
+    route_path : str
+        route.yaml のパス。
+    run_dir : Path
+        コピー先の run ディレクトリ。
+    """
+    shutil.copy2(config_path, run_dir / Path(config_path).name)
+    shutil.copy2(route_path, run_dir / Path(route_path).name)
 
 
 def plot_time_space_diagram(
@@ -270,8 +302,7 @@ def plot_time_space_diagram(
 def run_evaluate(
     cfg: GlobalConfig,
     intersections: list[Intersection],
-    output_dir: Path,
-    timestamp: str,
+    run_dir: Path,
 ) -> None:
     """
     evaluate モードの処理（§7.3）。
@@ -284,25 +315,27 @@ def run_evaluate(
         シミュレーション設定。
     intersections : list[Intersection]
         交差点リスト。
-    output_dir : Path
-        出力ディレクトリ。
-    timestamp : str
-        出力ファイル名のタイムスタンプ。
+    run_dir : Path
+        出力先の run ディレクトリ。
     """
     sim = Simulator(cfg, intersections)
     sim.run(silent=False)
     df = sim.compute_delays()
 
-    png_path = output_dir / f"evaluate_{timestamp}.png"
-    parquet_path = output_dir / f"evaluate_{timestamp}.parquet"
+    png_path = run_dir / TIME_SPACE_DIAGRAM_FILENAME
+    parquet_path = run_dir / DELAYS_FILENAME
+    log_path = run_dir / ANALYSIS_SUMMARY_FILENAME
 
     plot_time_space_diagram(cfg, sim, intersections, png_path)
     df.to_parquet(parquet_path)
+    with open(log_path, "w", encoding="utf-8") as f:
+        f.write(sim.delay_summary_text + "\n")
 
     print()
     print("出力ファイル:")
     print(f"  時間空間図     : {png_path}")
     print(f"  遅れ DataFrame : {parquet_path}")
+    print(f"  解析結果ログ   : {log_path}")
 
 
 def _fmt_num(value: float) -> str:
@@ -360,9 +393,7 @@ def run_optimize(
     cfg: GlobalConfig,
     intersections: list[Intersection],
     optimizer_cfg: dict,
-    route_path: str,
-    output_dir: Path,
-    timestamp: str,
+    run_dir: Path,
 ) -> None:
     """
     optimize モードの処理（§7.4）。
@@ -378,12 +409,8 @@ def run_optimize(
         交差点リスト。
     optimizer_cfg : dict
         optimizer セクションの dict。
-    route_path : str
-        route.yaml のパス。
-    output_dir : Path
-        出力ディレクトリ。
-    timestamp : str
-        出力ファイル名のタイムスタンプ。
+    run_dir : Path
+        出力先の run ディレクトリ。
     """
     weight_up = optimizer_cfg.get("weight_up")
     weight_down = optimizer_cfg.get("weight_down")
@@ -409,10 +436,11 @@ def run_optimize(
     df = sim.compute_delays()
 
     algo = optimizer.algorithm_name
-    yaml_path = output_dir / f"{algo}_{timestamp}.yaml"
-    csv_path = output_dir / f"{algo}_{timestamp}.csv"
-    png_path = output_dir / f"{algo}_{timestamp}.png"
-    parquet_path = output_dir / f"{algo}_{timestamp}.parquet"
+    yaml_path = run_dir / OPTIMIZED_ROUTE_FILENAME
+    csv_path = run_dir / OPTIMIZATION_LOG_FILENAME
+    png_path = run_dir / TIME_SPACE_DIAGRAM_FILENAME
+    parquet_path = run_dir / DELAYS_FILENAME
+    log_path = run_dir / ANALYSIS_SUMMARY_FILENAME
 
     write_optimized_route(
         best_intersections, result.best_offsets, result.best_objective, algo, yaml_path
@@ -420,6 +448,10 @@ def run_optimize(
     result.log.to_csv(csv_path, index=False)
     plot_time_space_diagram(cfg, sim, best_intersections, png_path)
     df.to_parquet(parquet_path)
+    # 最適化結果サマリ + 最終評価の系統遅れ解析結果を .log に保存
+    with open(log_path, "w", encoding="utf-8") as f:
+        f.write(optimizer.result_summary_text + "\n\n")
+        f.write(sim.delay_summary_text + "\n")
 
     print()
     print("出力ファイル:")
@@ -427,6 +459,7 @@ def run_optimize(
     print(f"  試行過程ログ     : {csv_path}")
     print(f"  時間空間図       : {png_path}")
     print(f"  遅れ DataFrame   : {parquet_path}")
+    print(f"  解析結果ログ     : {log_path}")
 
 
 def main() -> None:
@@ -437,13 +470,16 @@ def main() -> None:
     intersections = load_intersections(args.route)
     validate_optimizer_config(optimizer_cfg)
 
-    output_dir = ensure_output_dir(args.route)
     timestamp = generate_timestamp()
+    run_dir = create_run_dir(args.route, timestamp)
+    snapshot_configs(args.config, args.route, run_dir)
+    print(f"run ディレクトリ: {run_dir}")
+    print(f"  設定スナップショット: {Path(args.config).name} / {Path(args.route).name}")
 
     if args.mode == "evaluate":
-        run_evaluate(cfg, intersections, output_dir, timestamp)
+        run_evaluate(cfg, intersections, run_dir)
     else:
-        run_optimize(cfg, intersections, optimizer_cfg, args.route, output_dir, timestamp)
+        run_optimize(cfg, intersections, optimizer_cfg, run_dir)
 
 
 if __name__ == "__main__":

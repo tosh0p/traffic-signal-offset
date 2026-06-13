@@ -372,6 +372,8 @@ class Simulator:
         self._next_vehicle_id: int = 0
         self._warmup_end_time_up: Optional[float] = None
         self._warmup_end_time_down: Optional[float] = None
+        # compute_delays() で生成した系統遅れ解析結果サマリ（ファイル出力用に保持）
+        self.delay_summary_text: str = ""
 
     def _get_next_signal(self, vehicle: Vehicle) -> Optional[Intersection]:
         """
@@ -597,20 +599,28 @@ class Simulator:
 
         df = pd.DataFrame(records)
 
-        self._print_delay_summary(df)
+        # サマリを文字列化してコンソール出力し、ファイル出力用に属性へ保持する
+        self.delay_summary_text = self._format_delay_summary(df)
+        print(self.delay_summary_text)
         return df
 
-    def _print_delay_summary(self, df: pd.DataFrame) -> None:
+    def _format_delay_summary(self, df: pd.DataFrame) -> str:
         """
-        系統遅れ解析結果をコンソールに出力する。
+        系統遅れ解析結果を整形した文字列として返す。
 
         Parameters
         ----------
         df : pd.DataFrame
             compute_delays() で生成した DataFrame。
+
+        Returns
+        -------
+        str
+            コンソール出力・ファイル出力に共通で用いるサマリ文字列。
         """
-        print("=" * 60)
-        print("【系統遅れ解析結果】")
+        lines: list[str] = []
+        lines.append("=" * 60)
+        lines.append("【系統遅れ解析結果】")
         for direction, label in [("up", "上り"), ("down", "下り")]:
             sub = df[df["direction"] == direction]
             steady = sub[~sub["is_warmup"]]
@@ -619,11 +629,12 @@ class Simulator:
             n_steady = len(steady)
             mean_first = steady["first_inx_delay_s"].mean() if n_steady > 0 else float("nan")
             mean_delay = steady["delay_s"].mean() if n_steady > 0 else float("nan")
-            print()
-            print(f"  [{label}]")
-            print(f"    総完走車両数           : {n_total} 台")
-            print(f"    ウォームアップ除外車両 : {n_warmup} 台")
-            print(f"    定常状態車両数         : {n_steady} 台")
-            print(f"    第1交差点平均遅れ      : {mean_first:.2f} 秒/台")
-            print(f"    平均系統遅れ（除外後） : {mean_delay:.2f} 秒/台")
-        print("=" * 60)
+            lines.append("")
+            lines.append(f"  [{label}]")
+            lines.append(f"    総完走車両数           : {n_total} 台")
+            lines.append(f"    ウォームアップ除外車両 : {n_warmup} 台")
+            lines.append(f"    定常状態車両数         : {n_steady} 台")
+            lines.append(f"    第1交差点平均遅れ      : {mean_first:.2f} 秒/台")
+            lines.append(f"    平均系統遅れ（除外後） : {mean_delay:.2f} 秒/台")
+        lines.append("=" * 60)
+        return "\n".join(lines)
